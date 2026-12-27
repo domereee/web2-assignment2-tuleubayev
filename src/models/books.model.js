@@ -42,6 +42,23 @@ function pickFields(input) {
   return Object.fromEntries(fields.map((field) => [field, input[field]]));
 }
 
+let queue = Promise.resolve();
+
+// Runs file operations one at a time, so parallel requests cannot overwrite each other's changes.
+function inQueue(operation) {
+  return async (...args) => {
+    const previous = queue;
+    let release;
+    queue = new Promise((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await operation(...args);
+    } finally {
+      release();
+    }
+  };
+}
+
 async function writeAll(books) {
   await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
   await fs.writeFile(DATA_FILE, `${JSON.stringify(books, null, 2)}\n`, 'utf8');
@@ -104,4 +121,12 @@ async function remove(id) {
   return true;
 }
 
-module.exports = { validateBook, findAll, findById, create, replace, update, remove };
+module.exports = {
+  validateBook,
+  findAll: inQueue(findAll),
+  findById: inQueue(findById),
+  create: inQueue(create),
+  replace: inQueue(replace),
+  update: inQueue(update),
+  remove: inQueue(remove),
+};
